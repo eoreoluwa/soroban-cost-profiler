@@ -777,4 +777,79 @@ mod tests {
         assert!(!aggregator.saturation().any());
         assert_eq!(aggregator.saturation().warning(), None);
     }
+
+    /// #307: `charge_to` clamps a CPU counter that would overflow at `u64::MAX` instead of
+    /// wrapping, while the memory counter that fits still absorbs its delta.
+    #[test]
+    fn charge_to_saturates_exclusive_cpu_at_u64_max_and_still_adds_memory() {
+        let mut frame = open_node(empty_frame());
+        frame.exclusive_cpu = u64::MAX;
+        let mut sat = Saturation::default();
+
+        charge_to(&mut frame, 1, 2, &mut sat);
+
+        assert_eq!(frame.exclusive_cpu, u64::MAX, "the add saturates, not wraps");
+        assert_eq!(frame.exclusive_mem, 2);
+        assert!(sat.cpu, "the clamp is flagged");
+    }
+
+    /// #308: with no parent open, a closed frame becomes a top-level root and keeps the
+    /// placeholder name an empty event stream gives it.
+    #[test]
+    fn close_with_no_open_parent_pushes_the_frame_into_roots() {
+        let mut roots: Vec<CallStackNode> = Vec::new();
+        let mut sat = Saturation::default();
+
+        close(open_node(empty_frame()), &mut [], &mut roots, &mut sat);
+
+        assert_eq!(roots.len(), 1);
+        assert_eq!(roots[0].frame.function_name, "unsymbolized");
+    }
+
+    /// #309: merging a same-named frame adds its exclusive counters into the existing one.
+    #[test]
+    fn merge_adds_exclusive_costs_of_a_same_named_frame() {
+        let mut into = open_node(empty_frame());
+        into.exclusive_cpu = 1;
+        into.exclusive_mem = 2;
+        into.exclusive_hostcalls = 3;
+        let mut from = open_node(empty_frame());
+        from.exclusive_cpu = 4;
+        from.exclusive_mem = 5;
+        from.exclusive_hostcalls = 6;
+        let mut sat = Saturation::default();
+
+        merge(&mut into, from, &mut sat);
+
+        assert_eq!(into.exclusive_cpu, 5);
+        assert_eq!(into.exclusive_mem, 7);
+        assert_eq!(into.exclusive_hostcalls, 9);
+    }
+
+    /// #310: inclusive cost is exclusive cost plus each child's inclusive cost, on every metric.
+    #[test]
+    fn compute_inclusive_adds_child_inclusive_cpu_to_the_parent_exclusive() {
+        let mut node = open_node(empty_frame());
+        node.exclusive_cpu = 10;
+        node.exclusive_mem = 3;
+        node.exclusive_hostcalls = 1;
+        let mut child = open_node(SourceFrame {
+            function_name: "child".to_string(),
+            file_path: None,
+            line_number: None,
+        });
+        child.exclusive_cpu = 5;
+        child.exclusive_mem = 2;
+        child.exclusive_hostcalls = 4;
+        child.inclusive_cpu = 5;
+        node.children.insert("child".to_string(), child);
+        let mut sat = Saturation::default();
+
+        let totals = compute_inclusive(&mut node, &mut sat);
+
+        assert_eq!(totals, (15, 5, 5));
+        assert_eq!(node.inclusive_cpu, 15);
+        assert_eq!(node.inclusive_mem, 5);
+        assert_eq!(node.inclusive_hostcalls, 5);
+    }
 }

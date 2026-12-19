@@ -3,6 +3,7 @@
 > **⚠️ CRITICAL RULE:** This document MUST be updated whenever a contribution is made to the repository. If you finish a task, check it off here and update the progress.
 
 - [x] Pin folded input failures, comparison results, conflicting `--wasm` and clap exit codes (#371–#374).
+- [x] Pin aggregator boundary behaviour: `charge_to` saturating at `u64::MAX` (#307), `close` with no open parent (#308), `merge` summing exclusive counters (#309), and `compute_inclusive` adding a child's inclusive cost (#310).
 
 ## Phase 1: Core Scaffolding & Setup ✅
 - [x] Create repository, README, and AGENTS.md instructions.
